@@ -1,0 +1,1626 @@
+Add this real-time ocean hero background to my site 1:1 — "Night moon": a TypeScript three.js scene — a mirror-reflecting water plane, an analytic daylight-scattering sky dome — with a procedural normals texture, a Gerstner swell, wind, moonlight, stars, clouds, horizon haze and a gliding camera.
+
+## Do this
+1. `npm i three@0.158.0` (and `@types/three@0.158.0` for TypeScript). The code is written against r158 — a later three may need small changes.
+2. Save the five files below **exactly as given** under `src/lib/ocean/` (`types.ts`, `normals.ts`, `water.ts`, `sky.ts`, `engine.ts`). The look IS this code — every constant and shader line; do not rewrite, simplify or "clean up" any of it.
+3. Save the settings as `src/components/NightMoonOceanBackground.settings.ts`: `import type { OceanSettings } from "@/lib/ocean/engine"; export const SETTINGS: OceanSettings = <the JSON below>;`
+4. Save the host as `src/components/NightMoonOceanBackground.tsx` and make it the first child of a positioned hero section:
+```tsx
+<section style={{ position: "relative", isolation: "isolate", overflow: "hidden", minHeight: "80vh" }}>
+  <NightMoonOceanBackground />
+  <div style={{ position: "relative", zIndex: 1 }}>…headline, buttons…</div>
+</section>
+```
+   Plain CSS, no framework needed: the section must be positioned and sized (the engine sizes its canvas to it), and its content sits above the background at `z-index: 1`.
+   Not on Next.js? Drop the `"use client"` line. The host loads the engine with a dynamic `import()` inside the effect, so three stays out of the first bundle — keep it that way.
+5. Not React? Build the host's markup by hand — the section (`position: relative; isolation: isolate; overflow: hidden`, sized) > as its first child a wrapper `<div aria-hidden="true">` with inline style `position: absolute; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(180deg, #1a2236 0%, #1a2236 46%, #030c1a 54%, #030c1a 100%)` > a `<canvas style="display: block; width: 100%; height: 100%">`; your content follows with `position: relative; z-index: 1`. Then `const { createOcean } = await import("…/lib/ocean/engine"); const engine = createOcean(section, canvas, SETTINGS, { reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches })` — the first argument is the section (`canvas.parentElement.parentElement`, as the host passes it): the engine sizes the canvas to it, pauses when it leaves the viewport and reads the pointer on it. A string result (`"no-webgl"`) means leave the gradient; otherwise `engine.dispose()` on teardown.
+
+Host: React 19 with react-dom 19 (`npm i react@19 react-dom@19`; for TypeScript add `@types/react@19 @types/react-dom@19`; React 18 works too). Imports use the `@/` → `src/` path alias (tsconfig `paths`: `"@/*": ["./src/*"]`, and in Vite also `resolve.alias: { "@": "/src" }`); without it, rewrite them as relative imports — nothing else changes. "Verbatim" means byte for byte, with one exception: a first line `"use client";` is a Next.js directive — off Next.js delete it (keeping it is harmless).
+
+## The look
+- Look: "Night moon" — night (time-of-day dial 1). Moonlight: the light is the moon — dim cool scattering, a silver disc, stars.
+- Water: colour #030c1a, light colour #eef2ff, reflection distortion 3.6, base reflectance 0.08, body tint 1.
+- Waves: swell height 0.7 units (four Gerstner waves, 120-unit main wavelength × 1), ripple choppiness ×2, ripple scale ×1, wind 20° (where the waves roll, on the same compass as the camera heading: the swell travels along world XZ (sin, cos) of it, so 0° rolls toward a camera at heading 0° and wind = heading rolls straight at the camera — here 20° off that line) at ×1, gusts 0.2 (the wind breathes: a slow two-sine gust curve, ≈23 s and ≈9 s, scales swell height by 1 + 0.6·g, chop by 1 + 0.45·g, distortion by 1 + 0.25·g and wave speed by 1 + 0.5·g).
+- Sky (analytic daylight scattering): light elevation 10°, azimuth 180°, turbidity 2, rayleigh 1, mie 0.004 / g 0.76, ACES exposure 0.6, moonlight 1, stars 1, horizon haze 0 in #1a2236, cloud cover 0.15 (storm shade 0.3).
+- Camera: 22 units above the water, pitch -1°, heading 0°, FOV 55°, glide 0.35, pointer parallax 0.5.
+- Budget: DPR ≤ 2 × render scale 1, ≤ 4 MP, adaptive scale when frames run long; reflection target 512²; pauses off-screen and in hidden tabs; prefers-reduced-motion = a near-still sea (6 % speed, no glide, no parallax).
+Reference frame (the tool's preview box when this prompt was copied — a REFERENCE, not a size to reproduce):
+- Build the effect responsive: size the canvas/element to whatever container it is mounted in — a full-screen background, a hero, a card — and recompute on resize. Do NOT hard-code the numbers below as the component's size.
+- They tell you the scale the look was judged at, so size-dependent values (cell sizes, point sizes, radii, grain) can be scaled to the real container, and so a render at exactly this size can be compared 1:1 with the preview.
+- Frame: 797×566 CSS px (landscape, ≈1.41:1).
+- Canvas: same box; backing store 767×544 px at devicePixelRatio 1.75.
+- Layout: the effect fills the frame edge-to-edge (full-bleed, no letterboxing).
+
+## Exact settings (`OceanSettings`)
+```json
+{
+  "waterColor": "#030c1a",
+  "sunColor": "#eef2ff",
+  "distortion": 3.6,
+  "reflectivity": 0.08,
+  "bodyTint": 1,
+  "waveHeight": 0.7,
+  "choppiness": 2,
+  "waveScale": 1,
+  "windDirection": 20,
+  "windSpeed": 1,
+  "gusts": 0.2,
+  "timeOfDay": 1,
+  "elevation": 10,
+  "azimuth": 180,
+  "turbidity": 2,
+  "rayleigh": 1,
+  "mie": 0.004,
+  "mieG": 0.76,
+  "exposure": 0.6,
+  "moonlight": 1,
+  "stars": 1,
+  "haze": 0,
+  "hazeColor": "#1a2236",
+  "clouds": 0.15,
+  "cloudShade": 0.3,
+  "cameraHeight": 22,
+  "pitch": -1,
+  "heading": 0,
+  "fov": 55,
+  "drift": 0.35,
+  "parallax": 0.5,
+  "floatingCube": false,
+  "renderScale": 1,
+  "maxDpr": 2,
+  "reflection": 512,
+  "adaptive": true
+}
+```
+
+## src/components/NightMoonOceanBackground.tsx
+```tsx
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { OceanEngine, OceanSettings } from "@/lib/ocean/engine";
+import { SETTINGS } from "./NightMoonOceanBackground.settings";
+
+/**
+ * A full-bleed real-time ocean background. Make it the first child of a
+ * positioned section; the content after it goes on top (z-index 1+).
+ * The pointer tilts the view a little anywhere over the section.
+ * The engine (and three) load lazily, so they stay out of the first bundle;
+ * the CSS gradient shows until the first frame.
+ */
+export default function NightMoonOceanBackground({ settings }: { settings?: Partial<OceanSettings> }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    // The section: the engine sizes to it and reads the pointer on it.
+    const surface = canvas?.parentElement?.parentElement;
+    if (!canvas || !surface) return;
+    let disposed = false;
+    let engine: OceanEngine | null = null;
+    void import("@/lib/ocean/engine").then(({ createOcean }) => {
+      if (disposed) return;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const made = createOcean(surface, canvas, { ...SETTINGS, ...settings }, { reducedMotion });
+      if (typeof made === "string") return; // no WebGL: the CSS gradient stays
+      engine = made;
+    });
+    return () => {
+      disposed = true;
+      engine?.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 0,
+        background: "linear-gradient(180deg, #1a2236 0%, #1a2236 46%, #030c1a 54%, #030c1a 100%)",
+        pointerEvents: "none",
+      }}
+    >
+      <canvas ref={canvasRef} style={{ display: "block", width: "100%", height: "100%" }} />
+    </div>
+  );
+}
+```
+
+## src/lib/ocean/types.ts — exactly as given
+```ts
+/**
+ * Ocean — the settings shape the engine draws.
+ *
+ * One flat record: every knob of the workbench, the saved look and the
+ * copyable prompt. `BASE_SETTINGS` is the plain starting look (a mirror sea
+ * under an analytic daylight sky, not a preset); the rest of the knobs layer
+ * on top (swell, wind, gusts, moonlight, haze, camera).
+ */
+
+/** Mirror render-target sizes (the base is 512). */
+export const REFLECTION_SIZES = [256, 512, 1024] as const;
+export type OceanReflectionSize = (typeof REFLECTION_SIZES)[number];
+
+export interface OceanSettings {
+  // ── Water ──────────────────────────────────────────────────────────
+  /** The colour the water scatters, `#rrggbb` (base: `#001e0f`). */
+  waterColor: string;
+  /** The light's colour — the sun, or the moon under moonlight, `#rrggbb`. */
+  sunColor: string;
+  /** How far the waves bend the reflection (base `distortionScale` 3.7). */
+  distortion: number;
+  /** Fresnel base reflectance, 0‥1 (base 0.3): low shows more water colour. */
+  reflectivity: number;
+  /** How much the sunlight entering the water takes its colour, 0 (the base white sheen) ‥ 1. */
+  bodyTint: number;
+
+  // ── Waves & wind ───────────────────────────────────────────────────
+  /** Real geometric swell, in scene units (0 = the base flat mirror). */
+  waveHeight: number;
+  /** Strength of the small-wave normals, ×1 = the base. */
+  choppiness: number;
+  /** Size of the ripples and the swell, ×1 = the base (its `size` = 1 / this). */
+  waveScale: number;
+  /** Where the wind blows the waves, degrees on the same compass as `heading`:
+   *  the swell travels along world XZ (sin, cos) of it, so 0 rolls toward a
+   *  camera at heading 0, and wind = heading rolls straight at the camera. */
+  windDirection: number;
+  /** How fast the waves travel, ×1 = the base. */
+  windSpeed: number;
+  /** How much the sea breathes on its own, 0‥1: the wind rises and falls in
+   *  slow, uneven gusts — swell, chop and speed swell and settle with it. */
+  gusts: number;
+
+  // ── Sun & sky ──────────────────────────────────────────────────────
+  /** The time-of-day dial the sky was last set from, 0 (dawn) ‥ 1 (night). */
+  timeOfDay: number;
+  /** The light's elevation above the horizon, degrees (base 2). */
+  elevation: number;
+  /** The light's azimuth, degrees (base 180 = straight ahead). */
+  azimuth: number;
+  /** Analytic daylight sky: turbidity / rayleigh / mie / mieG (base 10 / 2 / 0.005 / 0.8). */
+  turbidity: number;
+  rayleigh: number;
+  mie: number;
+  mieG: number;
+  /** ACES tone-mapping exposure (base 0.5). */
+  exposure: number;
+  /** 0 = sunlight; 1 = the light is the moon: dim cool scattering, a larger disc. */
+  moonlight: number;
+  /** The star field's strength (shows as the sky darkens). */
+  stars: number;
+  /** Horizon haze / fog, 0‥1. */
+  haze: number;
+  /** The haze colour, `#rrggbb`. */
+  hazeColor: string;
+  /** Cloud cover, 0 (a clear sky) ‥ 1 (overcast); the deck drifts with the wind. */
+  clouds: number;
+  /** The clouds' mood, 0 (bright fair-weather clouds) ‥ 1 (a dark storm deck). */
+  cloudShade: number;
+
+  // ── Camera ─────────────────────────────────────────────────────────
+  /** Eye height above the water, scene units (base 30). */
+  cameraHeight: number;
+  /** Look up (+) / down (−), degrees (base ≈ −10.8). */
+  pitch: number;
+  /** Turn left (+) / right (−) from the sun's axis, degrees (base ≈ 16.7). */
+  heading: number;
+  /** Vertical field of view, degrees (base 55). */
+  fov: number;
+  /** Slow forward glide and sway, 0‥1. */
+  drift: number;
+  /** How much the pointer tilts the view, 0‥1. */
+  parallax: number;
+  /** A mirror-finish cube, bobbing on the water. */
+  floatingCube: boolean;
+
+  // ── Quality ────────────────────────────────────────────────────────
+  /** Fraction of the device pixel ratio actually rendered. */
+  renderScale: number;
+  /** Device pixel ratio cap. */
+  maxDpr: number;
+  /** Reflection render-target size. */
+  reflection: OceanReflectionSize;
+  /** Lower the render scale when frames run long; raise it back when they don't. */
+  adaptive: boolean;
+}
+
+/** The numeric keys the engine eases (a look change cross-fades them). */
+export const EASED_KEYS = [
+  "distortion",
+  "reflectivity",
+  "bodyTint",
+  "waveHeight",
+  "choppiness",
+  "waveScale",
+  "windSpeed",
+  "gusts",
+  "elevation",
+  "turbidity",
+  "rayleigh",
+  "mie",
+  "mieG",
+  "exposure",
+  "moonlight",
+  "stars",
+  "haze",
+  "clouds",
+  "cloudShade",
+  "cameraHeight",
+  "pitch",
+  "fov",
+  "drift",
+  "parallax",
+] as const satisfies readonly (keyof OceanSettings)[];
+export type OceanEasedKey = (typeof EASED_KEYS)[number];
+
+/** Angles, eased the short way round. */
+export const ANGLE_KEYS = ["windDirection", "azimuth", "heading"] as const satisfies readonly (keyof OceanSettings)[];
+export type OceanAngleKey = (typeof ANGLE_KEYS)[number];
+
+/** Colours, eased in linear RGB. */
+export const COLOUR_KEYS = ["waterColor", "sunColor", "hazeColor"] as const satisfies readonly (keyof OceanSettings)[];
+export type OceanColourKey = (typeof COLOUR_KEYS)[number];
+```
+
+## src/lib/ocean/normals.ts — exactly as given
+```ts
+/**
+ * Ocean — a procedural, tileable water-normals texture (getlayers).
+ *
+ * The water shader samples a normals texture four times at four scales.
+ * This draws one on the GPU once at start-up:
+ * a height field of peaked ripples (`exp(sin θ − 1)`) on integer wave
+ * vectors — so it tiles exactly — leaning along the texture's +u axis (the
+ * wind, once the water shader rotates its lookups), its analytic normal
+ * packed the usual way (`rgb = n · 0.5 + 0.5`, z up in blue). Mip-mapped
+ * and anisotropic, so the far sea stays calm instead of shimmering.
+ */
+
+import * as THREE from "three";
+
+/** The ripples in the height field. */
+const WAVES = 72;
+
+/** A small seeded PRNG (mulberry32) — the same sea on every load. */
+const prng = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** `vec4(kx, ky, slope amplitude, phase)` per ripple. */
+const waveTable = (): THREE.Vector4[] => {
+  const rnd = prng(0x0ce4);
+  const out: THREE.Vector4[] = [];
+  const used = new Set<string>();
+  while (out.length < WAVES) {
+    // Two in three ripples lean downwind (±55°); the rest go any way.
+    const spread = out.length % 3 === 2 ? Math.PI : 0.96;
+    const angle = (rnd() * 2 - 1) * spread;
+    // Frequencies log-uniform over 3‥66 cycles per tile.
+    const freq = 3 * Math.pow(22, rnd());
+    const kx = Math.round(Math.cos(angle) * freq);
+    const ky = Math.round(Math.sin(angle) * freq);
+    const key = `${kx},${ky}`;
+    if ((kx === 0 && ky === 0) || used.has(key)) continue;
+    used.add(key);
+    const k = Math.hypot(kx, ky);
+    // Slope ∝ k^-0.25: every octave tilts the surface about as much.
+    out.push(new THREE.Vector4(kx, ky, Math.pow(k, -0.25), rnd() * Math.PI * 2));
+  }
+  // Normalise to an RMS slope of ~0.55 (the photo's look).
+  const rms = Math.sqrt(out.reduce((sum, w) => sum + w.z * w.z * 0.32, 0));
+  for (const w of out) w.z *= 0.55 / rms;
+  return out;
+};
+
+const VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
+const FRAGMENT = /* glsl */ `
+#define WAVES ${WAVES}
+uniform vec4 waves[WAVES];
+varying vec2 vUv;
+const float TAU = 6.283185307179586;
+void main() {
+  vec2 slope = vec2(0.0);
+  for (int i = 0; i < WAVES; i++) {
+    vec4 w = waves[i];
+    float theta = TAU * dot(w.xy, vUv) + w.w;
+    // d/dθ of the peaked ripple exp(sin θ − 1), scaled to the slope amplitude.
+    float d = cos(theta) * exp(sin(theta) - 1.0);
+    slope += normalize(w.xy) * w.z * d;
+  }
+  vec3 n = normalize(vec3(-slope, 1.0));
+  gl_FragColor = vec4(n * 0.5 + 0.5, 1.0);
+}`;
+
+/**
+ * Draw the texture with `renderer` (restores its render target). The caller
+ * owns the returned target and disposes it.
+ */
+export const createWaterNormals = (renderer: THREE.WebGLRenderer, size = 1024): THREE.WebGLRenderTarget => {
+  const target = new THREE.WebGLRenderTarget(size, size, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+    depthBuffer: false,
+  });
+  target.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: { waves: { value: waveTable() } },
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(quad);
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(previous);
+
+  quad.geometry.dispose();
+  material.dispose();
+  return target;
+};
+```
+
+## src/lib/ocean/water.ts — exactly as given
+```ts
+/**
+ * Ocean — the water surface, a `THREE.Mesh` with a custom shader: a mirror
+ * camera with an oblique clip plane renders the reflection, a four-scale
+ * normal lookup ripples it and a Fresnel mix blends it with the water colour.
+ * Extras are marked "getlayers:".
+ *
+ * Extras:
+ * - the normals texture is procedural (`normals.ts`), its lookups rotated
+ *   to the wind and its tilt scaled by `choppiness`;
+ * - a real swell: four Gerstner waves displace a camera-centred polar grid
+ *   (dense near the eye, fading out by the horizon), their normal blended
+ *   into the ripples;
+ * - `reflectivity` (the base `rf0` 0.3), `ambient` (how much light
+ *   the water gets — the scattered colour darkens at night) and `bodyTint`
+ *   (the diffuse sun takes the water's colour) are uniforms;
+ * - `glint`: the light's specular glitter added on its own (the moon path);
+ * - no shadow maps (the scene has no lights), so no `lights: true`.
+ */
+
+import * as THREE from "three";
+
+/** Gerstner waves in the swell. */
+export const SWELL_WAVES = 4;
+
+/** Per wave: direction offset from the wind (radians), wavelength (units at
+ *  scale 1) and share of the wave height. */
+const SWELL: ReadonlyArray<readonly [number, number, number]> = [
+  [0, 120, 0.52],
+  [0.42, 74, 0.27],
+  [-0.61, 46, 0.14],
+  [1.05, 29, 0.07],
+];
+
+export interface WaterOptions {
+  normals: THREE.Texture;
+  textureSize: number;
+}
+
+/** A camera-centred polar grid in the XY plane (the mesh lies it flat):
+ *  rings packed near the centre, out to `radius`. */
+export const createWaterGeometry = (radius = 15000, rings = 200, segments = 256): THREE.BufferGeometry => {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  positions.push(0, 0, 0);
+  uvs.push(0.5, 0.5);
+  for (let r = 1; r <= rings; r++) {
+    const radial = radius * Math.pow(r / rings, 2.6);
+    for (let s = 0; s < segments; s++) {
+      const a = (s / segments) * Math.PI * 2;
+      positions.push(Math.cos(a) * radial, Math.sin(a) * radial, 0);
+      uvs.push(0.5 + Math.cos(a) * 0.5 * (r / rings), 0.5 + Math.sin(a) * 0.5 * (r / rings));
+    }
+  }
+  const at = (r: number, s: number) => (r === 0 ? 0 : 1 + (r - 1) * segments + (s % segments));
+  for (let s = 0; s < segments; s++) index.push(0, at(1, s), at(1, s + 1));
+  for (let r = 1; r < rings; r++) {
+    for (let s = 0; s < segments; s++) {
+      const a = at(r, s);
+      const b = at(r, s + 1);
+      const c = at(r + 1, s);
+      const d = at(r + 1, s + 1);
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return geometry;
+};
+
+const vertexShader = /* glsl */ `
+uniform mat4 textureMatrix;
+uniform float time;
+// getlayers: the swell.
+uniform float swellTime;
+uniform vec4 swell[${SWELL_WAVES}]; // dir.xy, k, amplitude
+uniform float steepness;
+uniform vec3 eye;
+
+varying vec4 mirrorCoord;
+varying vec4 worldPosition;
+varying vec3 swellNormal;
+varying vec2 flatPosition;
+
+#include <common>
+#include <fog_pars_vertex>
+#include <logdepthbuf_pars_vertex>
+
+void main() {
+  vec4 world = modelMatrix * vec4( position, 1.0 );
+  flatPosition = world.xz;
+
+  // getlayers: Gerstner swell, fading out with distance (no aliasing at the horizon).
+  float dist = length( world.xz - eye.xz );
+  vec3 offset = vec3( 0.0 );
+  vec3 n = vec3( 0.0, 1.0, 0.0 );
+  for ( int i = 0; i < ${SWELL_WAVES}; i ++ ) {
+    vec4 w = swell[ i ];
+    float k = w.z;
+    float wavelength = 6.283185307 / k;
+    float a = w.w * ( 1.0 - smoothstep( wavelength * 5.0, wavelength * 16.0, dist ) );
+    float omega = sqrt( 9.8 * k );
+    float theta = k * dot( w.xy, world.xz ) - omega * swellTime + float( i ) * 1.7;
+    // Horizontal pull, capped below the loop-over limit 1 / (k·N).
+    float qa = min( steepness * a, 1.0 / ( k * ${SWELL_WAVES}.0 ) );
+    float c = cos( theta );
+    float s = sin( theta );
+    offset.xz += qa * w.xy * c;
+    offset.y += a * s;
+    n.xz -= w.xy * k * a * c;
+    n.y -= qa * k * s;
+  }
+  world.xyz += offset;
+  swellNormal = n;
+
+  mirrorCoord = textureMatrix * world;
+  worldPosition = world;
+  vec4 mvPosition = viewMatrix * world;
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
+  #include <fog_vertex>
+}`;
+
+const fragmentShader = /* glsl */ `
+uniform sampler2D mirrorSampler;
+uniform float alpha;
+uniform float time;
+uniform float size;
+uniform float distortionScale;
+uniform sampler2D normalSampler;
+uniform vec3 sunColor;
+uniform vec3 sunDirection;
+uniform vec3 eye;
+uniform vec3 waterColor;
+// getlayers:
+uniform vec2 wind;          // cos / sin of the wind's rotation
+uniform float choppiness;
+uniform float reflectivity; // base rf0
+uniform float ambient;      // light on the water (dark at night)
+uniform float bodyTint;     // sunlight entering the water takes its colour
+uniform float glint;        // the light's own glitter on the ripples (a moon path)
+
+varying vec4 mirrorCoord;
+varying vec4 worldPosition;
+varying vec3 swellNormal;
+varying vec2 flatPosition;
+
+vec4 getNoise( vec2 uv ) {
+  vec2 uv0 = ( uv / 103.0 ) + vec2(time / 17.0, time / 29.0);
+  vec2 uv1 = uv / 107.0-vec2( time / -19.0, time / 31.0 );
+  vec2 uv2 = uv / vec2( 8907.0, 9803.0 ) + vec2( time / 101.0, time / 97.0 );
+  vec2 uv3 = uv / vec2( 1091.0, 1027.0 ) - vec2( time / 109.0, time / -113.0 );
+  vec4 noise = texture2D( normalSampler, uv0 ) +
+    texture2D( normalSampler, uv1 ) +
+    texture2D( normalSampler, uv2 ) +
+    texture2D( normalSampler, uv3 );
+  return noise * 0.5 - 1.0;
+}
+
+void sunLight( const vec3 surfaceNormal, const vec3 eyeDirection, float shiny, float spec, float diffuse, inout vec3 diffuseColor, inout vec3 specularColor ) {
+  vec3 reflection = normalize( reflect( -sunDirection, surfaceNormal ) );
+  float direction = max( 0.0, dot( eyeDirection, reflection ) );
+  specularColor += pow( direction, shiny ) * sunColor * spec;
+  diffuseColor += max( dot( sunDirection, surfaceNormal ), 0.0 ) * sunColor * diffuse;
+}
+
+#include <common>
+#include <packing>
+#include <fog_pars_fragment>
+#include <logdepthbuf_pars_fragment>
+
+void main() {
+
+  #include <logdepthbuf_fragment>
+  // getlayers: lookups rotated to the wind; tilt scaled by choppiness.
+  vec2 p = vec2( wind.x * flatPosition.x - wind.y * flatPosition.y, wind.y * flatPosition.x + wind.x * flatPosition.y );
+  vec4 noise = getNoise( p * size );
+  vec3 ripple = noise.xzy * vec3( 1.5 * choppiness, 1.0, 1.5 * choppiness );
+  ripple.xz = vec2( wind.x * ripple.x + wind.y * ripple.z, -wind.y * ripple.x + wind.x * ripple.z );
+  // getlayers: blend in the swell's normal (partial-derivative blend).
+  vec3 sw = swellNormal / max( swellNormal.y, 0.2 );
+  vec3 surfaceNormal = normalize( vec3( ripple.x / max( ripple.y, 1e-3 ) + sw.x, 1.0, ripple.z / max( ripple.y, 1e-3 ) + sw.z ) );
+
+  vec3 diffuseLight = vec3(0.0);
+  vec3 specularLight = vec3(0.0);
+
+  vec3 worldToEye = eye-worldPosition.xyz;
+  vec3 eyeDirection = normalize( worldToEye );
+  sunLight( surfaceNormal, eyeDirection, 100.0, 2.0, 0.5, diffuseLight, specularLight );
+
+  float distance = length(worldToEye);
+
+  vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
+  vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );
+
+  float theta = max( dot( eyeDirection, surfaceNormal ), 0.0 );
+  float rf0 = reflectivity;
+  float reflectance = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 5.0 );
+  vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
+  // getlayers: the diffuse sun tinted by the water's own colour (0 = untinted).
+  vec3 body = mix( vec3( 1.0 ), waterColor / max( max( waterColor.r, waterColor.g ), max( waterColor.b, 1e-3 ) ), bodyTint );
+  vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 * body + scatter ) * ambient, ( vec3( 0.1 ) * ambient + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);
+  // getlayers: the light's glitter on the ripples, on its own — the mirror
+  // only shows a dim moon, so by night this draws the moon path.
+  vec3 outgoingLight = albedo + specularLight * glint * ( 0.35 + 0.65 * reflectance );
+  gl_FragColor = vec4( outgoingLight, alpha );
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
+/** The water mesh — `Water` with the getlayers additions. Drive it through
+ *  `uniforms` and `setSwell`. */
+export class OceanWater extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  readonly isWater = true;
+  readonly uniforms: Record<string, THREE.IUniform>;
+  private renderTarget: THREE.WebGLRenderTarget;
+
+  constructor(geometry: THREE.BufferGeometry, options: WaterOptions) {
+    const uniforms: Record<string, THREE.IUniform> = THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        normalSampler: { value: null },
+        mirrorSampler: { value: null },
+        alpha: { value: 1.0 },
+        time: { value: 0.0 },
+        size: { value: 1.0 },
+        distortionScale: { value: 3.7 },
+        textureMatrix: { value: new THREE.Matrix4() },
+        sunColor: { value: new THREE.Color(0xffffff) },
+        sunDirection: { value: new THREE.Vector3(0.70707, 0.70707, 0) },
+        eye: { value: new THREE.Vector3() },
+        waterColor: { value: new THREE.Color(0x001e0f) },
+        wind: { value: new THREE.Vector2(1, 0) },
+        choppiness: { value: 1 },
+        reflectivity: { value: 0.3 },
+        ambient: { value: 1 },
+        bodyTint: { value: 0 },
+        glint: { value: 0 },
+        swellTime: { value: 0 },
+        swell: { value: Array.from({ length: SWELL_WAVES }, () => new THREE.Vector4()) },
+        steepness: { value: 0.5 },
+      },
+    ]);
+    const material = new THREE.ShaderMaterial({
+      name: "OceanWaterShader",
+      uniforms,
+      vertexShader,
+      fragmentShader,
+      fog: true,
+    });
+    super(geometry, material);
+    this.uniforms = material.uniforms;
+    this.renderTarget = new THREE.WebGLRenderTarget(options.textureSize, options.textureSize);
+    this.uniforms.mirrorSampler.value = this.renderTarget.texture;
+    this.uniforms.normalSampler.value = options.normals;
+    this.frustumCulled = false;
+
+    const mirrorPlane = new THREE.Plane();
+    const normal = new THREE.Vector3();
+    const mirrorWorldPosition = new THREE.Vector3();
+    const cameraWorldPosition = new THREE.Vector3();
+    const rotationMatrix = new THREE.Matrix4();
+    const lookAtPosition = new THREE.Vector3(0, 0, -1);
+    const clipPlane = new THREE.Vector4();
+    const view = new THREE.Vector3();
+    const target = new THREE.Vector3();
+    const q = new THREE.Vector4();
+    const textureMatrix: THREE.Matrix4 = this.uniforms.textureMatrix.value;
+    const eye: THREE.Vector3 = this.uniforms.eye.value;
+    const mirrorCamera = new THREE.PerspectiveCamera();
+    const clipBias = 0.0;
+
+    this.onBeforeRender = (renderer, scene, camera) => {
+      mirrorWorldPosition.setFromMatrixPosition(this.matrixWorld);
+      cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
+
+      rotationMatrix.extractRotation(this.matrixWorld);
+
+      normal.set(0, 0, 1);
+      normal.applyMatrix4(rotationMatrix);
+
+      view.subVectors(mirrorWorldPosition, cameraWorldPosition);
+
+      // Avoid rendering when mirror is facing away
+      if (view.dot(normal) > 0) return;
+
+      view.reflect(normal).negate();
+      view.add(mirrorWorldPosition);
+
+      rotationMatrix.extractRotation(camera.matrixWorld);
+
+      lookAtPosition.set(0, 0, -1);
+      lookAtPosition.applyMatrix4(rotationMatrix);
+      lookAtPosition.add(cameraWorldPosition);
+
+      target.subVectors(mirrorWorldPosition, lookAtPosition);
+      target.reflect(normal).negate();
+      target.add(mirrorWorldPosition);
+
+      mirrorCamera.position.copy(view);
+      mirrorCamera.up.set(0, 1, 0);
+      mirrorCamera.up.applyMatrix4(rotationMatrix);
+      mirrorCamera.up.reflect(normal);
+      mirrorCamera.lookAt(target);
+
+      mirrorCamera.far = (camera as THREE.PerspectiveCamera).far; // Used in WebGLBackground
+
+      mirrorCamera.updateMatrixWorld();
+      mirrorCamera.projectionMatrix.copy(camera.projectionMatrix);
+
+      // Update the texture matrix
+      textureMatrix.set(0.5, 0.0, 0.0, 0.5, 0.0, 0.5, 0.0, 0.5, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 1.0);
+      textureMatrix.multiply(mirrorCamera.projectionMatrix);
+      textureMatrix.multiply(mirrorCamera.matrixWorldInverse);
+
+      // Now update the projection matrix with the new clip plane (oblique near-plane clipping).
+      mirrorPlane.setFromNormalAndCoplanarPoint(normal, mirrorWorldPosition);
+      mirrorPlane.applyMatrix4(mirrorCamera.matrixWorldInverse);
+
+      clipPlane.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+
+      const projectionMatrix = mirrorCamera.projectionMatrix;
+
+      q.x = (Math.sign(clipPlane.x) + projectionMatrix.elements[8]) / projectionMatrix.elements[0];
+      q.y = (Math.sign(clipPlane.y) + projectionMatrix.elements[9]) / projectionMatrix.elements[5];
+      q.z = -1.0;
+      q.w = (1.0 + projectionMatrix.elements[10]) / projectionMatrix.elements[14];
+
+      // Calculate the scaled plane vector
+      clipPlane.multiplyScalar(2.0 / clipPlane.dot(q));
+
+      // Replacing the third row of the projection matrix
+      projectionMatrix.elements[2] = clipPlane.x;
+      projectionMatrix.elements[6] = clipPlane.y;
+      projectionMatrix.elements[10] = clipPlane.z + 1.0 - clipBias;
+      projectionMatrix.elements[14] = clipPlane.w;
+
+      eye.setFromMatrixPosition(camera.matrixWorld);
+
+      // Render
+
+      const currentRenderTarget = renderer.getRenderTarget();
+
+      const currentXrEnabled = renderer.xr.enabled;
+      const currentShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+
+      this.visible = false;
+
+      renderer.xr.enabled = false; // Avoid camera modification and recursion
+      renderer.shadowMap.autoUpdate = false; // Avoid re-computing shadows
+
+      renderer.setRenderTarget(this.renderTarget);
+
+      renderer.state.buffers.depth.setMask(true); // make sure the depth buffer is writable so it can be properly cleared, see #18897
+
+      if (renderer.autoClear === false) renderer.clear();
+      renderer.render(scene, mirrorCamera);
+
+      this.visible = true;
+
+      renderer.xr.enabled = currentXrEnabled;
+      renderer.shadowMap.autoUpdate = currentShadowAutoUpdate;
+
+      renderer.setRenderTarget(currentRenderTarget);
+
+      // Restore viewport
+
+      const viewport = (camera as THREE.Camera & { viewport?: THREE.Vector4 }).viewport;
+
+      if (viewport !== undefined) {
+        renderer.state.viewport(viewport);
+      }
+    };
+  }
+
+  /** getlayers: the reflection's resolution (the base 512). */
+  setReflectionSize(size: number): void {
+    if (this.renderTarget.width === size) return;
+    this.renderTarget.dispose();
+    this.renderTarget = new THREE.WebGLRenderTarget(size, size);
+    this.uniforms.mirrorSampler.value = this.renderTarget.texture;
+  }
+
+  /**
+   * getlayers: the swell — `height` (scene units), `scale` (×1 = 120-unit
+   * long swell), `choppiness` (Gerstner steepness) and the direction the
+   * waves travel, as a unit XZ vector.
+   */
+  setSwell(height: number, scale: number, choppiness: number, dirX: number, dirZ: number): void {
+    const list: THREE.Vector4[] = this.uniforms.swell.value;
+    SWELL.forEach(([turn, length, share], i) => {
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const x = dirX * c - dirZ * s;
+      const z = dirX * s + dirZ * c;
+      list[i].set(x, z, (Math.PI * 2) / (length * scale), height * share);
+    });
+    this.uniforms.steepness.value = Math.min(1, 0.35 + 0.45 * choppiness);
+  }
+
+  dispose(): void {
+    this.renderTarget.dispose();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+```
+
+## src/lib/ocean/sky.ts — exactly as given
+```ts
+/**
+ * Ocean — the sky dome, a `THREE.Mesh` with a custom shader: an analytic
+ * daylight model (Rayleigh + Mie scattering driven by turbidity and the
+ * light's position). Extras are marked "getlayers:".
+ *
+ * Extras:
+ * - `moonlight` turns the light into the moon: the scattering dims and
+ *   cools, the sun disc gives way to a larger silver moon disc;
+ * - `stars`: a fixed star field that shows where the sky is dark;
+ * - `clouds` / `cloudShade`: a drifting cloud deck (fbm), lit by the light,
+ *   from fair-weather to a dark storm base;
+ * - `haze` / `hazeColor`: a band on the horizon, mixed after the colour-space
+ *   step exactly like three's fog on the water, so the two meet seamlessly.
+ */
+
+import * as THREE from "three";
+
+/** How bright the moon's scattering is next to the sun's. */
+export const MOON_INTENSITY = 0.012;
+
+const vertexShader = /* glsl */ `
+uniform vec3 sunPosition;
+uniform float rayleigh;
+uniform float turbidity;
+uniform float mieCoefficient;
+uniform vec3 up;
+uniform float moonlight; // getlayers
+
+varying vec3 vWorldPosition;
+varying vec3 vSunDirection;
+varying float vSunfade;
+varying vec3 vBetaR;
+varying vec3 vBetaM;
+varying float vSunE;
+
+// constants for atmospheric scattering
+const float e = 2.71828182845904523536028747135266249775724709369995957;
+const float pi = 3.141592653589793238462643383279502884197169;
+
+// wavelength of used primaries
+const vec3 lambda = vec3( 680E-9, 550E-9, 450E-9 );
+// this pre-calcuation replaces older TotalRayleigh(vec3 lambda) function:
+// (8.0 * pow(pi, 3.0) * pow(pow(n, 2.0) - 1.0, 2.0) * (6.0 + 3.0 * pn)) / (3.0 * N * pow(lambda, vec3(4.0)) * (6.0 - 7.0 * pn))
+const vec3 totalRayleigh = vec3( 5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5 );
+
+// mie stuff
+// K coefficient for the primaries
+const float v = 4.0;
+const vec3 K = vec3( 0.686, 0.678, 0.666 );
+// MieConst = pi * pow( ( 2.0 * pi ) / lambda, vec3( v - 2.0 ) ) * K
+const vec3 MieConst = vec3( 1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14 );
+
+// earth shadow hack
+// cutoffAngle = pi / 1.95;
+const float cutoffAngle = 1.6110731556870734;
+const float steepness = 1.5;
+const float EE = 1000.0;
+
+float sunIntensity( float zenithAngleCos ) {
+  zenithAngleCos = clamp( zenithAngleCos, -1.0, 1.0 );
+  return EE * max( 0.0, 1.0 - pow( e, -( ( cutoffAngle - acos( zenithAngleCos ) ) / steepness ) ) );
+}
+
+vec3 totalMie( float T ) {
+  float c = ( 0.2 * T ) * 10E-18;
+  return 0.434 * c * MieConst;
+}
+
+void main() {
+
+  vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+  vWorldPosition = worldPosition.xyz;
+
+  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+  gl_Position.z = gl_Position.w; // set z to camera.far
+
+  vSunDirection = normalize( sunPosition );
+
+  // getlayers: the moon lights the sky far more faintly.
+  vSunE = sunIntensity( dot( vSunDirection, up ) ) * mix( 1.0, ${MOON_INTENSITY}, moonlight );
+
+  vSunfade = 1.0 - clamp( 1.0 - exp( ( sunPosition.y / 450000.0 ) ), 0.0, 1.0 );
+
+  float rayleighCoefficient = rayleigh - ( 1.0 * ( 1.0 - vSunfade ) );
+
+  // extinction (absorbtion + out scattering)
+  // rayleigh coefficients
+  vBetaR = totalRayleigh * rayleighCoefficient;
+
+  // mie coefficients
+  vBetaM = totalMie( turbidity ) * mieCoefficient;
+
+}`;
+
+const fragmentShader = /* glsl */ `
+varying vec3 vWorldPosition;
+varying vec3 vSunDirection;
+varying float vSunfade;
+varying vec3 vBetaR;
+varying vec3 vBetaM;
+varying float vSunE;
+
+uniform float mieDirectionalG;
+uniform vec3 up;
+// getlayers:
+uniform float moonlight;
+uniform float stars;
+uniform float haze;
+uniform vec3 hazeColor;
+uniform float clouds;     // cover, 0‥1
+uniform float cloudShade; // 0 = bright fair-weather clouds ‥ 1 = a dark storm deck
+uniform vec2 cloudOffset; // the deck's drift with the wind
+uniform vec3 cloudLight;  // the light's colour (the sun, or the moon)
+
+// constants for atmospheric scattering
+const float pi = 3.141592653589793238462643383279502884197169;
+
+const float n = 1.0003; // refractive index of air
+const float N = 2.545E25; // number of molecules per unit volume for air at 288.15K and 1013mb (sea level -45 celsius)
+
+// optical length at zenith for molecules
+const float rayleighZenithLength = 8.4E3;
+const float mieZenithLength = 1.25E3;
+// 66 arc seconds -> degrees, and the cosine of that
+const float sunAngularDiameterCos = 0.999956676946448443553574619906976478926848692873900859324;
+// getlayers: the moon disc, drawn larger for the frame.
+const float moonAngularDiameterCos = 0.99988;
+
+// 3.0 / ( 16.0 * pi )
+const float THREE_OVER_SIXTEENPI = 0.05968310365946075;
+// 1.0 / ( 4.0 * pi )
+const float ONE_OVER_FOURPI = 0.07957747154594767;
+
+float rayleighPhase( float cosTheta ) {
+  return THREE_OVER_SIXTEENPI * ( 1.0 + pow( cosTheta, 2.0 ) );
+}
+
+float hgPhase( float cosTheta, float g ) {
+  float g2 = pow( g, 2.0 );
+  float inverse = 1.0 / pow( 1.0 - 2.0 * g * cosTheta + g2, 1.5 );
+  return ONE_OVER_FOURPI * ( ( 1.0 - g2 ) * inverse );
+}
+
+// getlayers: a hash for the star field.
+float hash13( vec3 p ) {
+  p = fract( p * 0.1031 );
+  p += dot( p, p.zyx + 31.32 );
+  return fract( ( p.x + p.y ) * p.z );
+}
+
+// getlayers: the cloud deck — value-noise fbm on a plane overhead. Octaves
+// smaller than the pixel they fall in are replaced by their mean (the
+// footprint from fwidth), so the deck never shimmers toward the horizon.
+float hash12( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+float vnoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( hash12( i ), hash12( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash12( i + vec2( 0.0, 1.0 ) ), hash12( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+float cloudFbm( vec2 p, float footprint ) {
+  float sum = 0.0;
+  float amp = 0.5;
+  float scale = 1.0;
+  for ( int i = 0; i < 5; i ++ ) {
+    float keep = 1.0 - smoothstep( 0.3, 0.8, footprint * scale );
+    sum += amp * mix( 0.5, vnoise( p ), keep );
+    p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 7.31;
+    scale *= 2.0;
+    amp *= 0.5;
+  }
+  return sum / 0.96875;
+}
+
+void main() {
+
+  vec3 direction = normalize( vWorldPosition - cameraPosition );
+
+  // optical length
+  // cutoff angle at 90 to avoid singularity in next formula.
+  float zenithAngle = acos( max( 0.0, dot( up, direction ) ) );
+  float inverse = 1.0 / ( cos( zenithAngle ) + 0.15 * pow( 93.885 - ( ( zenithAngle * 180.0 ) / pi ), -1.253 ) );
+  float sR = rayleighZenithLength * inverse;
+  float sM = mieZenithLength * inverse;
+
+  // combined extinction factor
+  vec3 Fex = exp( -( vBetaR * sR + vBetaM * sM ) );
+
+  // in scattering
+  float cosTheta = dot( direction, vSunDirection );
+
+  float rPhase = rayleighPhase( cosTheta * 0.5 + 0.5 );
+  vec3 betaRTheta = vBetaR * rPhase;
+
+  float mPhase = hgPhase( cosTheta, mieDirectionalG );
+  vec3 betaMTheta = vBetaM * mPhase;
+
+  vec3 Lin = pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * ( 1.0 - Fex ), vec3( 1.5 ) );
+  Lin *= mix( vec3( 1.0 ), pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * Fex, vec3( 1.0 / 2.0 ) ), clamp( pow( 1.0 - dot( up, vSunDirection ), 5.0 ), 0.0, 1.0 ) );
+
+  // nightsky
+  float theta = acos( direction.y ); // elevation --> y-axis, [-pi/2, pi/2]
+  float phi = atan( direction.z, direction.x ); // azimuth --> x-axis [-pi/2, pi/2]
+  vec2 uv = vec2( phi, theta ) / vec2( 2.0 * pi, pi ) + vec2( 0.5, 0.0 );
+  vec3 L0 = vec3( 0.1 ) * Fex;
+
+  // composition + solar disc
+  float sundisk = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos + 0.00002, cosTheta );
+  L0 += ( vSunE * 19000.0 * Fex ) * sundisk * ( 1.0 - moonlight ); // getlayers: no sun disc by moonlight
+
+  vec3 texColor = ( Lin + L0 ) * 0.04 + vec3( 0.0, 0.0003, 0.00075 );
+
+  vec3 retColor = pow( texColor, vec3( 1.0 / ( 1.2 + ( 1.2 * vSunfade ) ) ) );
+
+  // getlayers: moonlight — cooler, deeper scattering, a silver disc.
+  retColor *= mix( vec3( 1.0 ), vec3( 0.42, 0.55, 0.95 ), moonlight );
+  float moonDisc = smoothstep( moonAngularDiameterCos, moonAngularDiameterCos + 0.00003, cosTheta );
+  float limb = sqrt( max( 0.0, 1.0 - ( 1.0 - cosTheta ) / ( 1.0 - moonAngularDiameterCos ) ) );
+  // getlayers: the disc takes some of the light colour (an amber moon on the horizon).
+  vec3 moonTint = mix( vec3( 0.95, 0.96, 1.0 ), pow( cloudLight / max( max( cloudLight.r, cloudLight.g ), max( cloudLight.b, 1e-3 ) ), vec3( 3.0 ) ), 0.7 );
+  retColor += moonTint * 6.0 * ( 1.0 - 0.65 * ( 1.0 - moonTint.b ) ) * moonDisc * ( 0.55 + 0.45 * limb ) * moonlight * smoothstep( -0.02, 0.03, vSunDirection.y );
+  float glow = pow( max( cosTheta, 0.0 ), 900.0 ) * 0.35 + pow( max( cosTheta, 0.0 ), 60.0 ) * 0.05;
+  retColor += mix( vec3( 0.6, 0.7, 1.0 ), moonTint, 0.5 ) * glow * moonlight;
+
+  // getlayers: clouds — lit from the light's side (a second fbm tap toward
+  // the light gives the self-shadow), bright edges when backlit, dark storm
+  // bases with cloudShade; they thin out into the horizon.
+  float cover = 0.0;
+  if ( clouds > 0.001 && direction.y > 0.0 ) {
+    vec2 cp = direction.xz / ( direction.y + 0.08 ) * 1.5 + cloudOffset;
+    float cfoot = length( fwidth( cp ) );
+    float n = cloudFbm( cp, cfoot );
+    vec2 toLight = normalize( vSunDirection.xz + 1e-4 ) * 0.09;
+    float n2 = cloudFbm( cp + toLight, cfoot );
+    float threshold = mix( 0.72, 0.28, clouds );
+    cover = smoothstep( threshold, threshold + 0.15, n ) * smoothstep( 0.0, 0.1, direction.y );
+    float lit = clamp( 0.55 + ( n - n2 ) * 5.0, 0.0, 1.0 );
+    float skyL = dot( retColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+    vec3 ambientC = mix( vec3( skyL ), retColor, 0.4 );
+    float forward = pow( max( cosTheta, 0.0 ), 10.0 );
+    vec3 fair = ambientC * mix( 0.85, 1.25, lit ) + cloudLight * skyL * lit * ( 0.35 + 2.6 * forward );
+    vec3 storm = ambientC * mix( 0.12, 0.34, lit ) + cloudLight * skyL * lit * forward * 0.9;
+    vec3 cloudC = mix( fair, storm, cloudShade );
+    // Thick cores go darker under a storm; thin edges stay lit.
+    cloudC *= mix( 1.0, 0.55, cloudShade * smoothstep( threshold + 0.1, threshold + 0.4, n ) );
+    retColor = mix( retColor, cloudC, cover );
+  }
+
+  // getlayers: stars where the sky is dark, fading into the horizon.
+  // Anti-aliased by their footprint: a star is never drawn smaller than the
+  // pixel it falls in (fwidth of the cell grid), and keeps its energy as it
+  // grows — so a sub-pixel star is a dim, steady dot instead of a point that
+  // a pixel centre hits or misses as the camera (or the cursor) moves. The
+  // mirror pass (eye under the water) renders at a coarser grid, so its
+  // stars come out softer and dimmer still, and the ripples smear them into
+  // a gentle shimmer instead of single-pixel sparks.
+  vec3 cellPos = direction * 220.0;
+  vec3 cell = floor( cellPos );
+  float h = hash13( cell );
+  vec3 star = vec3( hash13( cell + 17.1 ), hash13( cell + 41.7 ), hash13( cell + 73.3 ) ) * 0.5 + 0.25;
+  float d = length( fract( cellPos ) - star );
+  float footprint = length( fwidth( cellPos ) );
+  float mirrored = step( cameraPosition.y, 0.0 );
+  float core = 0.13;
+  float radius = max( core, footprint * mix( 0.85, 1.4, mirrored ) );
+  float drawn = min( radius, 0.25 );
+  float energy = ( core * core ) / ( radius * radius ) * mix( 1.0, 0.55, mirrored );
+  float falloff = 1.0 - smoothstep( 0.0, drawn, d );
+  float sparkle = step( 0.965, h ) * falloff * falloff * energy * ( 0.5 + 3.2 * fract( h * 97.0 ) );
+  float dark = 1.0 - smoothstep( 0.02, 0.12, dot( retColor, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+  retColor += vec3( 0.85, 0.9, 1.0 ) * sparkle * stars * dark * ( 1.0 - cover ) * smoothstep( 0.0, 0.18, direction.y );
+
+  gl_FragColor = vec4( retColor, 1.0 );
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+
+  // getlayers: horizon haze, in display space like three's fog.
+  float band = pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), mix( 14.0, 2.2, haze ) );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeColor, clamp( haze * 1.15, 0.0, 1.0 ) * band );
+
+}`;
+
+/** The sky box — `Sky` with the getlayers additions. */
+export class OceanSky extends THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial> {
+  readonly isSky = true;
+  readonly uniforms: Record<string, THREE.IUniform>;
+
+  constructor() {
+    const material = new THREE.ShaderMaterial({
+      name: "OceanSkyShader",
+      uniforms: {
+        turbidity: { value: 2 },
+        rayleigh: { value: 1 },
+        mieCoefficient: { value: 0.005 },
+        mieDirectionalG: { value: 0.8 },
+        sunPosition: { value: new THREE.Vector3() },
+        up: { value: new THREE.Vector3(0, 1, 0) },
+        moonlight: { value: 0 },
+        stars: { value: 0 },
+        haze: { value: 0 },
+        hazeColor: { value: new THREE.Vector3(0.8, 0.8, 0.8) },
+        clouds: { value: 0 },
+        cloudShade: { value: 0 },
+        cloudOffset: { value: new THREE.Vector2() },
+        cloudLight: { value: new THREE.Color(1, 1, 1) },
+      },
+      vertexShader,
+      fragmentShader,
+      side: THREE.BackSide,
+      depthWrite: false,
+      // getlayers: fwidth() for the stars' footprint (built in on WebGL 2).
+      extensions: { derivatives: true },
+    });
+    super(new THREE.BoxGeometry(1, 1, 1), material);
+    this.uniforms = material.uniforms;
+    this.frustumCulled = false;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+```
+
+## src/lib/ocean/engine.ts — exactly as given
+```ts
+/**
+ * Ocean — the engine, on three.js r158: `Water` + `Sky`, ACES tone mapping (exposure from the settings), the sun
+ * from elevation / azimuth, a PMREM of the sky as the environment — as a
+ * hero background a host drives with one settings record.
+ *
+ * Around the scene:
+ * - every continuous knob eases toward its target (colours in linear RGB,
+ *   angles the short way round): a slider glides, a look change
+ *   cross-fades (`setSettings(next, { fade })`) — nothing snaps;
+ * - no orbit controls: a fixed camera (height, pitch, heading, FOV) with a
+ *   slow forward glide and sway, and a gentle pointer parallax;
+ * - a drifting cloud deck and, by moonlight, a glitter path under the moon;
+ * - a mirror cube is optional and rises / sinks; the PMREM is only
+ *   rebuilt while it is up (nothing else reads the environment);
+ * - DPR ≤ `maxDpr` (≤ 2) × `renderScale`, ≤ 4 MP, and an adaptive scale that
+ *   steps down while frames run long;
+ * - pauses off-screen (IntersectionObserver) and in hidden tabs; under
+ *   prefers-reduced-motion the sea runs at 6 % speed and the camera holds.
+ */
+
+import * as THREE from "three";
+import { createWaterNormals } from "./normals";
+import { OceanSky } from "./sky";
+import {
+  ANGLE_KEYS,
+  COLOUR_KEYS,
+  EASED_KEYS,
+  type OceanAngleKey,
+  type OceanColourKey,
+  type OceanEasedKey,
+  type OceanSettings,
+} from "./types";
+import { OceanWater, createWaterGeometry } from "./water";
+
+export type { OceanSettings } from "./types";
+
+export type OceanUnsupported = "no-webgl";
+
+export interface OceanOptions {
+  /** prefers-reduced-motion: a near-still sea, no glide, no parallax. */
+  reducedMotion?: boolean;
+}
+
+export interface OceanStats {
+  /** Smoothed time between frames, ms. */
+  frameMs: number;
+  /** The adaptive render-scale factor (1 = none). */
+  adaptive: number;
+  /** The drawing buffer, device px. */
+  width: number;
+  height: number;
+}
+
+export interface OceanEngine {
+  /** New targets; `fade` (seconds) makes it a slow cross-fade. */
+  setSettings: (next: OceanSettings, options?: { fade?: number }) => void;
+  setPaused: (paused: boolean) => void;
+  /** The current frame at `longEdge` px on the long side. */
+  capture: (longEdge: number) => HTMLCanvasElement | null;
+  stats: () => OceanStats;
+  dispose: () => void;
+}
+
+/** Keep the drawing buffer under this many device pixels. */
+const PIXEL_BUDGET = 4e6;
+/** Ease time constant for a knob being dragged, seconds. */
+const DRAG_TAU = 0.14;
+/** The sky box and camera range. */
+const SKY_SIZE = 10000;
+const FAR = 20000;
+
+const D2R = Math.PI / 180;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const smoothstep = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** `#rrggbb` → raw sRGB 0‥1 (for colours mixed in display space). */
+const srgb = (hex: string): THREE.Vector3 => {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+};
+
+export const createOcean = (
+  surface: HTMLElement,
+  canvas: HTMLCanvasElement,
+  initial: OceanSettings,
+  options: OceanOptions = {},
+): OceanEngine | OceanUnsupported => {
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+  } catch {
+    return "no-webgl";
+  }
+  const reduced = Boolean(options.reducedMotion);
+  const motion = reduced ? 0.06 : 1;
+
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.5;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, 1, 1, FAR);
+  camera.rotation.order = "YXZ";
+
+  const fog = new THREE.FogExp2(0x000000, 0);
+  scene.fog = fog;
+
+  let normals = createWaterNormals(renderer);
+  const water = new OceanWater(createWaterGeometry(), { normals: normals.texture, textureSize: initial.reflection });
+  water.rotation.x = -Math.PI / 2;
+  scene.add(water);
+
+  const sky = new OceanSky();
+  sky.scale.setScalar(SKY_SIZE);
+  scene.add(sky);
+
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(30, 30, 30), new THREE.MeshStandardMaterial({ roughness: 0 }));
+  cube.visible = false;
+  scene.add(cube);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  let envTarget: THREE.WebGLRenderTarget | null = null;
+  let envStamp = "";
+  let envAt = 0;
+
+  // ── State ────────────────────────────────────────────────────────────
+  let target = initial;
+  let tau = DRAG_TAU;
+  const shown = {} as Record<OceanEasedKey | OceanAngleKey, number>;
+  for (const k of EASED_KEYS) shown[k] = initial[k];
+  for (const k of ANGLE_KEYS) shown[k] = initial[k];
+  // Light colours ease in linear RGB; the haze is mixed in display space
+  // (after the colour-space step, like three's fog), so it keeps raw sRGB.
+  const colourGoal = (key: OceanColourKey, hex: string): THREE.Color => {
+    if (key !== "hazeColor") return new THREE.Color(hex);
+    const v = srgb(hex);
+    return new THREE.Color().setRGB(v.x, v.y, v.z, THREE.LinearSRGBColorSpace);
+  };
+  const colours: Record<OceanColourKey, THREE.Color> = {
+    waterColor: colourGoal("waterColor", initial.waterColor),
+    sunColor: colourGoal("sunColor", initial.sunColor),
+    hazeColor: colourGoal("hazeColor", initial.hazeColor),
+  };
+  let goals = Object.fromEntries(COLOUR_KEYS.map((k) => [k, colourGoal(k, initial[k])])) as Record<
+    OceanColourKey,
+    THREE.Color
+  >;
+  let cubeLift = initial.floatingCube ? 1 : 0;
+
+  const pointer = new THREE.Vector2();
+  const pointerGoal = new THREE.Vector2();
+  const travel = new THREE.Vector3();
+  const cloudDrift = new THREE.Vector2();
+  let clock = 0;
+  let waterTime = 0;
+  let swellTime = 0;
+
+  // ── Size ─────────────────────────────────────────────────────────────
+  let cssW = 1;
+  let cssH = 1;
+  let adaptive = 1;
+  let frameMs = 16.7;
+  let slowFor = 0;
+  let fastFor = 0;
+  const applySize = () => {
+    const rect = surface.getBoundingClientRect();
+    cssW = Math.max(1, Math.round(rect.width));
+    cssH = Math.max(1, Math.round(rect.height));
+    let dpr = Math.min(window.devicePixelRatio || 1, clamp(target.maxDpr, 1, 2)) * clamp(target.renderScale, 0.4, 1) * adaptive;
+    dpr = Math.min(dpr, Math.sqrt(PIXEL_BUDGET / (cssW * cssH)));
+    dpr = Math.max(0.35, dpr);
+    if (Math.abs(renderer.getPixelRatio() - dpr) > 1e-3) renderer.setPixelRatio(dpr);
+    const size = renderer.getSize(new THREE.Vector2());
+    if (size.x !== cssW || size.y !== cssH) renderer.setSize(cssW, cssH, false);
+    camera.aspect = cssW / cssH;
+    camera.updateProjectionMatrix();
+  };
+
+  // getlayers: gusts. Two slow, incommensurate swells of the wind (≈ 23 s and
+  // ≈ 9 s), so the sea calms and builds without a visible loop; −1‥1 × amount.
+  const gustAt = (t: number, amount: number): number =>
+    amount <= 0 ? 0 : amount * (0.65 * Math.sin(t * 0.273) + 0.35 * Math.sin(t * 0.698 + 1.3));
+
+  // ── One frame ────────────────────────────────────────────────────────
+  const sun = new THREE.Vector3();
+  const forward = new THREE.Vector3();
+
+  const ease = (dt: number) => {
+    const k = 1 - Math.exp(-dt / tau);
+    for (const key of EASED_KEYS) shown[key] += (target[key] - shown[key]) * k;
+    for (const key of ANGLE_KEYS) {
+      const d = ((((target[key] - shown[key]) % 360) + 540) % 360) - 180;
+      shown[key] += d * k;
+    }
+    for (const key of COLOUR_KEYS) colours[key].lerp(goals[key], k);
+    cubeLift += ((target.floatingCube ? 1 : 0) - cubeLift) * (1 - Math.exp(-dt / 0.6));
+    pointer.lerp(pointerGoal, 1 - Math.exp(-dt / 0.6));
+  };
+
+  const updateScene = () => {
+    const s = shown;
+    // Sun — from elevation / azimuth.
+    sun.setFromSphericalCoords(1, (90 - s.elevation) * D2R, s.azimuth * D2R);
+    const su = sky.uniforms;
+    su.sunPosition.value.copy(sun);
+    su.turbidity.value = s.turbidity;
+    su.rayleigh.value = s.rayleigh;
+    su.mieCoefficient.value = s.mie;
+    su.mieDirectionalG.value = clamp(s.mieG, 0, 0.999);
+    su.moonlight.value = clamp(s.moonlight, 0, 1);
+    su.stars.value = s.stars;
+    su.haze.value = clamp(s.haze, 0, 1);
+    su.hazeColor.value.set(colours.hazeColor.r, colours.hazeColor.g, colours.hazeColor.b);
+    su.clouds.value = clamp(s.clouds, 0, 1);
+    su.cloudShade.value = clamp(s.cloudShade, 0, 1);
+    su.cloudOffset.value.copy(cloudDrift);
+    su.cloudLight.value.copy(colours.sunColor);
+
+    const wu = water.uniforms;
+    wu.sunDirection.value.copy(sun).normalize();
+    wu.sunColor.value.copy(colours.sunColor);
+    wu.waterColor.value.copy(colours.waterColor);
+    wu.distortionScale.value = s.distortion;
+    wu.size.value = 1 / Math.max(0.05, s.waveScale);
+    wu.choppiness.value = s.choppiness;
+    wu.reflectivity.value = clamp(s.reflectivity, 0, 1);
+    wu.bodyTint.value = clamp(s.bodyTint, 0, 1);
+    // getlayers: by moonlight the light's own glitter draws the moon path
+    // (the mirror alone shows only a dim disc); clouds over it dim it.
+    wu.glint.value = clamp(s.moonlight, 0, 1) * smoothstep(-1, 4, s.elevation) * 0.55 * (1 - 0.7 * clamp(s.clouds, 0, 1));
+    // getlayers: how much light the water gets — dims with the sun, low by moonlight.
+    const day = 0.06 + 0.94 * smoothstep(-5, 12, s.elevation);
+    wu.ambient.value = day + (0.1 - day) * clamp(s.moonlight, 0, 1);
+    const a = (shown.windDirection + 90) * D2R;
+    wu.wind.value.set(Math.cos(a), Math.sin(a));
+    // getlayers: gusts — the sea breathes, swell and chop rising with the wind.
+    const gust = gustAt(clock, reduced ? 0 : s.gusts);
+    const chop = s.choppiness * (1 + 0.45 * gust);
+    wu.choppiness.value = chop;
+    wu.distortionScale.value = s.distortion * (1 + 0.25 * gust);
+    water.setSwell(Math.max(0, s.waveHeight * (1 + 0.6 * gust)), Math.max(0.05, s.waveScale), chop, -Math.cos(a), Math.sin(a));
+    wu.time.value = waterTime;
+    wu.swellTime.value = swellTime;
+
+    // three r152+ converts the fog colour to the output space (an "unlit"
+    // uniform), so it is handed over as sRGB to arrive as the raw value.
+    fog.color.setRGB(colours.hazeColor.r, colours.hazeColor.g, colours.hazeColor.b, THREE.SRGBColorSpace);
+    fog.density = 0.0011 * Math.pow(clamp(s.haze, 0, 1), 1.6);
+    renderer.toneMappingExposure = Math.max(0.01, s.exposure);
+
+    // Camera — fixed, gliding forward along the heading, swaying a little.
+    const drift = reduced ? 0 : clamp(s.drift, 0, 1);
+    const parallax = reduced ? 0 : clamp(s.parallax, 0, 1);
+    const yaw = (s.heading + Math.sin(clock * 0.05) * 2.5 * drift + -pointer.x * parallax * 4) * D2R;
+    const pitch = (s.pitch + Math.sin(clock * 0.11) * 0.6 * drift + -pointer.y * parallax * 2) * D2R;
+    const bob = Math.sin(clock * 0.45) * 0.5 * drift;
+    const floor = Math.max(0, s.waveHeight) * 1.3 + 1.5;
+    camera.position.set(travel.x, Math.max(floor, s.cameraHeight + bob), travel.z);
+    camera.rotation.set(pitch, yaw, 0);
+    camera.fov = clamp(s.fov, 15, 100);
+    camera.updateProjectionMatrix();
+
+    // The water grid and the sky box travel with the eye.
+    water.position.set(camera.position.x, 0, camera.position.z);
+    sky.position.copy(camera.position);
+
+    // The mirror cube: ahead of the camera, bobbing; sinks when off.
+    cube.visible = cubeLift > 0.01;
+    if (cube.visible) {
+      forward.set(-Math.sin(s.heading * D2R), 0, -Math.cos(s.heading * D2R));
+      cube.position.set(travel.x + forward.x * 100, 0, travel.z + forward.z * 100);
+      cube.position.y = (Math.sin(clock) * 20 + 5) * cubeLift - 45 * (1 - cubeLift);
+      cube.rotation.x = clock * 0.5;
+      cube.rotation.z = clock * 0.51;
+      refreshEnvironment();
+    }
+  };
+
+  /** The PMREM of the sky — only while the cube is up. */
+  const refreshEnvironment = () => {
+    const stamp = [shown.elevation, shown.azimuth, shown.turbidity, shown.rayleigh, shown.mie, shown.moonlight]
+      .map((v) => v.toFixed(2))
+      .join();
+    const now = performance.now();
+    if (stamp === envStamp || now - envAt < 250) return;
+    envStamp = stamp;
+    envAt = now;
+    const at = sky.position.clone();
+    sky.position.set(0, 0, 0);
+    envScene.add(sky);
+    const next = pmrem.fromScene(envScene);
+    scene.add(sky);
+    sky.position.copy(at);
+    envTarget?.dispose();
+    envTarget = next;
+    scene.environment = next.texture;
+  };
+
+  const draw = () => {
+    updateScene();
+    renderer.render(scene, camera);
+  };
+
+  // ── Loop ─────────────────────────────────────────────────────────────
+  let raf = 0;
+  let last = performance.now();
+  let visible = true;
+  let paused = false;
+  let disposed = false;
+
+  const running = () => !disposed && !paused && visible && !document.hidden;
+
+  const tick = (now: number) => {
+    raf = 0;
+    if (!running()) return;
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    frameMs += (dt * 1000 - frameMs) * 0.08;
+    if (target.adaptive) {
+      if (frameMs > 24) {
+        slowFor += dt;
+        fastFor = 0;
+      } else if (frameMs < 18) {
+        fastFor += dt;
+        slowFor = 0;
+      } else {
+        slowFor = 0;
+        fastFor = 0;
+      }
+      if (slowFor > 1.5 && adaptive > 0.55) {
+        adaptive = Math.max(0.55, adaptive * 0.85);
+        slowFor = 0;
+        applySize();
+      } else if (fastFor > 5 && adaptive < 1) {
+        adaptive = Math.min(1, adaptive * 1.08);
+        fastFor = 0;
+        applySize();
+      }
+    } else if (adaptive !== 1) {
+      adaptive = 1;
+      applySize();
+    }
+    clock += dt * motion;
+    const windNow = Math.max(0, shown.windSpeed) * (1 + 0.5 * gustAt(clock, reduced ? 0 : shown.gusts));
+    waterTime += dt * motion * windNow;
+    swellTime += dt * motion * (0.35 + 0.65 * windNow);
+    const drift = reduced ? 0 : clamp(shown.drift, 0, 1);
+    travel.x += -Math.sin(shown.heading * D2R) * drift * 7 * dt;
+    travel.z += -Math.cos(shown.heading * D2R) * drift * 7 * dt;
+    // The cloud deck drifts downwind.
+    const wind = (shown.windDirection + 90) * D2R;
+    cloudDrift.x += -Math.cos(wind) * (0.004 + 0.006 * windNow) * dt * motion;
+    cloudDrift.y += Math.sin(wind) * (0.004 + 0.006 * windNow) * dt * motion;
+    ease(dt);
+    draw();
+    raf = requestAnimationFrame(tick);
+  };
+
+  const resume = () => {
+    if (raf || !running()) return;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+
+  /** A still frame without advancing time (paused / hidden). */
+  const drawStill = () => {
+    if (disposed) return;
+    // Snap to the targets — nothing animates while still.
+    ease(1e3);
+    draw();
+  };
+
+  // ── Wiring ───────────────────────────────────────────────────────────
+  const resizeObserver = new ResizeObserver(() => {
+    applySize();
+    if (!running()) drawStill();
+  });
+  resizeObserver.observe(surface);
+
+  const intersection = new IntersectionObserver(
+    (entries) => {
+      visible = entries.some((e) => e.isIntersecting);
+      resume();
+    },
+    { rootMargin: "64px" },
+  );
+  intersection.observe(surface);
+
+  const onVisibility = () => resume();
+  document.addEventListener("visibilitychange", onVisibility);
+
+  // getlayers: WebGL context loss. three restores its own state and the
+  // mirror target is redrawn every frame, but the normals texture was drawn
+  // once on the GPU — draw it again, then carry on.
+  const onRestored = () => {
+    if (disposed) return;
+    normals.dispose();
+    normals = createWaterNormals(renderer);
+    water.uniforms.normalSampler.value = normals.texture;
+    envStamp = "";
+    if (running()) resume();
+    else drawStill();
+  };
+  canvas.addEventListener("webglcontextrestored", onRestored);
+
+  const onPointer = (e: PointerEvent) => {
+    const rect = surface.getBoundingClientRect();
+    pointerGoal.set(
+      clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1),
+      clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1),
+    );
+  };
+  const onLeave = () => pointerGoal.set(0, 0);
+  surface.addEventListener("pointermove", onPointer);
+  surface.addEventListener("pointerleave", onLeave);
+
+  applySize();
+  draw();
+  resume();
+
+  return {
+    setSettings: (next, opts) => {
+      if (next.reflection !== target.reflection) water.setReflectionSize(next.reflection);
+      const resized = next.maxDpr !== target.maxDpr || next.renderScale !== target.renderScale;
+      target = next;
+      goals = Object.fromEntries(COLOUR_KEYS.map((k) => [k, colourGoal(k, next[k])])) as Record<
+        OceanColourKey,
+        THREE.Color
+      >;
+      tau = opts?.fade ? Math.max(DRAG_TAU, opts.fade / 3.5) : DRAG_TAU;
+      if (resized) applySize();
+      if (!running()) drawStill();
+    },
+    setPaused: (p) => {
+      paused = p;
+      if (p) drawStill();
+      else resume();
+    },
+    capture: (longEdge) => {
+      if (disposed) return null;
+      const aspect = cssW / cssH;
+      const w = aspect >= 1 ? longEdge : Math.round(longEdge * aspect);
+      const h = aspect >= 1 ? Math.round(longEdge / aspect) : longEdge;
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      draw();
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      out.getContext("2d")?.drawImage(renderer.domElement, 0, 0);
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(cssW, cssH, false);
+      draw();
+      return out;
+    },
+    stats: () => ({
+      frameMs,
+      adaptive,
+      width: renderer.domElement.width,
+      height: renderer.domElement.height,
+    }),
+    dispose: () => {
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      resizeObserver.disconnect();
+      intersection.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+      surface.removeEventListener("pointermove", onPointer);
+      surface.removeEventListener("pointerleave", onLeave);
+      water.dispose();
+      sky.dispose();
+      cube.geometry.dispose();
+      cube.material.dispose();
+      normals.dispose();
+      envTarget?.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    },
+  };
+};
+```
